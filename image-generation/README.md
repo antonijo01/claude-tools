@@ -18,32 +18,13 @@ Generate images using [BFL.ai](https://bfl.ai/) FLUX.2 models directly from Clau
 
 ## Setup
 
-### 1. Set your API key
+Set your API key:
 
 ```bash
 export BFL_API_KEY="your-key-here"
 ```
 
-### 2. Copy into your project
-
-```bash
-cp -r image-generation/ your-project/tools/image-generation/
-```
-
-### 3. Register the Claude Code skill
-
-```bash
-mkdir -p your-project/.claude/skills/
-cp your-project/tools/image-generation/SKILL.md your-project/.claude/skills/generating-flux-images.md
-```
-
-### 4. Reference instructions in CLAUDE.md
-
-Add to your project's `CLAUDE.md`:
-
-```markdown
-See [tools/image-generation/CLAUDE_IMAGE_GENERATION.md](tools/image-generation/CLAUDE_IMAGE_GENERATION.md)
-```
+Then follow the [main README](../README.md#installation) for global or project-level install.
 
 ## Quick usage
 
