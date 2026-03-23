@@ -102,6 +102,42 @@ Use for: marketing hero images, print-quality assets, maximum fidelity.
 - **`jpeg`** — smaller file size, no transparency, good for photos
 - **`webp`** — smallest file size, excellent for web delivery (client-side conversion, requires `pip install Pillow`)
 
+### Cost optimization rules — ALWAYS FOLLOW
+
+**1. Resolution floor trap — never generate below 1MP for no reason.**
+Billing uses ceiling rounding: 512x512 and 1024x1024 both bill as 1MP (same cost). If paying for 1MP, always generate at 1024x1024 to maximize pixel value. Only use smaller dimensions with Klein models when you need speed, not to save money.
+
+**2. Flex-Max cost inversion — use Max instead of Flex above 2MP.**
+Flex charges flat $0.05/MP. Max charges $0.07 first + $0.03 each additional. At higher resolutions, Max becomes CHEAPER:
+
+| Output size | Billed MP | Flex cost | Max cost | Winner |
+|---|---|---|---|---|
+| 1024x1024 | 1MP | $0.05 | $0.07 | Flex cheaper |
+| 1440x816 | 2MP | $0.10 | $0.10 | Tie |
+| 1920x1080 | 2MP | $0.10 | $0.10 | Tie |
+| ~1800x1800 | 3MP | $0.15 | $0.13 | **Max saves 13%** |
+| 2048x2048 | 4MP | $0.20 | $0.16 | **Max saves 20%** |
+
+**Rule: For images above 2MP that don't need `--steps`/`--guidance`, prefer `flux-2-max` over `flux-2-flex`.** Higher quality AND lower cost.
+
+**3. Reference image collage packing — consolidate small refs.**
+Each reference image = MINIMUM 1MP billed, regardless of actual size. Five 200x200 pixel thumbnails = 5MP billed. But stitching them into a single 1024x1024 collage = 1MP billed. **80% savings on input costs.**
+When multiple small references are needed, create a single reference sheet before submitting.
+
+**4. Stay at megapixel boundaries.**
+Billing rounds UP aggressively: 1025x1024 pixels = 2MP billed (double the cost of 1024x1024). Always target exact MP boundaries:
+- **1MP max**: 1024x1024, 1280x768, 1440x720 (stay under 1,048,576 total pixels)
+- **2MP max**: 1440x1024, 1920x1080 (stay under 2,097,152 total pixels)
+- Use `aspect_ratio` in the JSON prompt — it auto-resolves to optimized dimensions that respect these boundaries.
+
+**5. Multi-stage pipeline for cost-efficient iteration.**
+Never iterate with expensive models. Use this cascade:
+1. **Ideation** → `flux-2-klein-4b` at 1024x1024 — $0.014/image, sub-second, generate 10-20 variants
+2. **Refinement** → `flux-2-flex` with `--steps 50 --guidance 5.0` — finalize typography, layout, brand colors
+3. **Hero render** → `flux-2-max` at final resolution — one high-quality pass on the validated composition
+
+This approach means 20 ideation images + 3 refinements + 1 hero = ~$0.50 total instead of 24 × $0.07+ = $1.68+ with Max for everything.
+
 ---
 
 ## Basic call
@@ -342,12 +378,16 @@ python3 tools/image-generation/generate_image.py \
 ---
 
 ## Rules
-1. **Always write a full JSON prompt** — never pass plain text for production assets
+1. **Always write a full JSON prompt** — never pass plain text for production assets (except Klein models which require plain text)
 2. **Always use HEX codes** — link them explicitly to the object they describe
-3. **Always set `aspect_ratio`** in the JSON — tool auto-resolves pixels
+3. **Always set `aspect_ratio`** in the JSON — tool auto-resolves pixels to optimized MP boundaries
 4. **No negative prompts** — describe what you want positively
 5. **Match the site's design system** — pull exact HEX values from design tokens
 6. **Parse the `output` field** from the tool's JSON stdout for the saved file path
-7. **Pick the right model** — use Klein for speed/cost, Flex for JSON control, Pro for quality, Kontext for consistency, Max for best quality
+7. **Pick the right model** — use Klein for speed/cost, Flex for JSON control, Pro for transparent bg, Kontext for consistency, Max for best quality
 8. **Use Klein for small/fast images** — thumbnails, previews, placeholders don't need premium models. Use `--model flux-2-klein-9b --width 512 --height 512`
 9. **Use webp for web delivery** — `--format webp` produces smaller files (requires Pillow)
+10. **Use Max over Flex at 2MP+** — Max becomes cheaper AND better above 2MP due to tiered pricing
+11. **Consolidate reference images** — each ref = minimum 1MP billed. Stitch small refs into one 1024x1024 sheet to save 80%+
+12. **Never generate below 1MP to save money** — 512x512 costs the same as 1024x1024 (both = 1MP). Always fill the MP boundary
+13. **Iterate cheap, render expensive** — use Klein for ideation ($0.014), Flex for refinement, Max for final hero render

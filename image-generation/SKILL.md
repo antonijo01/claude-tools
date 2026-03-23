@@ -96,6 +96,39 @@ python3 tools/image-generation/generate_image.py \
 - **`jpeg`** — smaller files, no transparency
 - **`webp`** — smallest files, great for web (client-side conversion, requires `pip install Pillow`)
 
+### Cost optimization rules — ALWAYS FOLLOW
+
+**1. Resolution floor trap — never generate below 1MP for no reason.**
+512x512 and 1024x1024 both cost exactly the same (1MP). If paying for 1MP, always generate at 1024x1024 to get full value. Only use smaller dimensions with Klein models for speed, not to save money.
+
+**2. Flex-Max cost inversion — use Max instead of Flex at 2MP+.**
+Flex charges flat $0.05/MP. Max charges $0.07 first MP + $0.03 each additional. At high resolutions, Max is CHEAPER and BETTER:
+
+| Resolution | Flex cost | Max cost | Winner |
+|---|---|---|---|
+| 1MP (1024x1024) | $0.05 | $0.07 | Flex |
+| 2MP (1440x816) | $0.10 | $0.10 | Tie |
+| 3MP (1920x1080) | $0.15 | $0.13 | **Max saves 13%** |
+| 4MP (2048x2048) | $0.20 | $0.16 | **Max saves 20%** |
+
+**Rule: For images above 2MP that don't need `--steps`/`--guidance` control, prefer `flux-2-max` over `flux-2-flex`.** You get higher quality AND lower cost.
+
+**3. Reference image collage packing — consolidate small refs.**
+Each reference image is billed as MINIMUM 1MP, regardless of actual size. Five 200x200 thumbnails = 5MP billed ($0.15 on Max). But stitching them into one 1024x1024 collage = 1MP ($0.03 on Max). **80% savings.**
+When multiple small reference images are needed, consider creating a single reference sheet first.
+
+**4. Stay at megapixel boundaries.**
+Billing rounds UP: 1025x1024 = 2MP (double the cost of 1024x1024). Always target exact MP boundaries:
+- 1MP: 1024x1024, 1280x768, 1440x720
+- 2MP: 1440x1024, 1920x1080
+- Use `aspect_ratio` in JSON to auto-resolve to optimized dimensions.
+
+**5. Multi-stage pipeline for iteration.**
+Don't iterate with expensive models. Use this cascade:
+1. **Ideation**: `klein-4b` at 1024x1024 ($0.014/image) — generate many variants fast
+2. **Refinement**: `flex` with `--steps`/`--guidance` — finalize typography/layout
+3. **Hero render**: `max` at final resolution — one final high-quality pass
+
 ## Prompt format
 
 Always pass a structured JSON object — never plain text for production assets.

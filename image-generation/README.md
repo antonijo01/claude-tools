@@ -90,10 +90,21 @@ JSON structured prompts. Best for marketing hero images, print-quality, maximum 
 
 Cost depends on **output resolution + reference images**, not just a flat rate.
 
-- Resolution is rounded UP to next megapixel (1MP = 1024x1024)
-- Each reference image counts as 1MP
+- Resolution is rounded UP to next megapixel (1MP = 1024x1024 = 1,048,576 pixels)
+- Each reference image counts as minimum 1MP regardless of actual size
 - Most models charge a **higher rate for the 1st MP** and a lower rate for additional MPs
+- Images exceeding 4MP are resized down to 4MP before processing
 - See [CLAUDE_IMAGE_GENERATION.md](CLAUDE_IMAGE_GENERATION.md) for detailed pricing formulas and cost examples
+
+### Cost optimization tips
+
+1. **Resolution floor trap**: 512x512 costs the same as 1024x1024 (both = 1MP). Always generate at full MP boundary to maximize value.
+
+2. **Flex-Max inversion at 2MP+**: At 3MP+, `flux-2-max` is actually cheaper than `flux-2-flex` — AND higher quality. Flex's flat $0.05/MP overtakes Max's tiered $0.07 + $0.03/MP.
+
+3. **Reference image collage**: Each ref = minimum 1MP billed. Five tiny thumbnails = 5MP. Stitch them into one 1024x1024 sheet = 1MP. 80% savings.
+
+4. **Multi-stage pipeline**: Iterate with `klein-4b` ($0.014), refine with `flex`, final render with `max`. Don't use expensive models for ideation.
 
 ## Output formats
 
