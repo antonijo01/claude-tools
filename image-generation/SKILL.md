@@ -16,14 +16,85 @@ python3 tools/image-generation/generate_image.py \
 
 Requires `BFL_API_KEY` env var. Stdout returns JSON — parse the `output` field for the saved path.
 
-## Model selection
+## Model selection — PICK THE RIGHT MODEL FOR THE JOB
 
-| Task | Model |
-|---|---|
-| Brand assets, typography, structured layouts | `flux-2-flex` **(default)** |
-| Fast hero shots, natural language prompts | `flux-2-pro-preview` |
-| Product/character consistency across variations | `flux-kontext-pro` |
-| Reproducible output (pinned version) | `flux-2-pro` |
+### Decision flow
+1. **Need speed/low cost?** (thumbnails, previews, placeholders, batch) → **Klein**
+2. **Need reference-image consistency?** → **Kontext**
+3. **Need maximum quality?** → **Max**
+4. **Need structured JSON control?** → **Flex** (default)
+5. **Need transparent background?** → **Pro** or **Klein**
+
+### Fast tier — sub-second, ~$0.01-0.02/megapixel — PLAIN TEXT PROMPTS ONLY
+**Klein models do NOT support structured JSON prompts.** Pass a detailed descriptive plain-text string instead.
+
+| Model | Speed | Best for |
+|---|---|---|
+| `flux-2-klein-4b` | <1s | Fastest & cheapest. Thumbnails, placeholders, rapid prototyping, batch generation. Use `--width 512 --height 512` for max speed. |
+| `flux-2-klein-9b` | <1s | Better quality than 4b, still very fast. Small web images, social previews, icons. Supports transparent bg. |
+
+**Klein prompt example** (plain text, NOT JSON):
+```bash
+python3 tools/image-generation/generate_image.py \
+  --prompt 'A minimalist product shot of a green hiking backpack on a white studio background, soft studio lighting from the left, 85mm lens, sharp focus, commercial photography style' \
+  --output ./assets/thumb.webp \
+  --model flux-2-klein-9b \
+  --width 512 --height 512
+```
+
+### Standard tier — 5-10s, $0.03-0.05 base
+| Model | Speed | Best for |
+|---|---|---|
+| `flux-2-flex` **(default)** | 5-10s | Best for structured JSON prompts. Typography, brand colors, exact layout control. Only model with `--steps`/`--guidance`. |
+| `flux-2-pro-preview` | 5-10s | Latest optimizations. Hero shots, natural language prompts. Supports transparent bg. |
+| `flux-2-pro` | 5-10s | Pinned version. Use when seed reproducibility across sessions matters. Supports transparent bg. |
+| `flux-kontext-pro` | 5-8s | Character/product consistency with reference images (up to 4 refs). |
+
+### Premium tier — 5-10s, $0.07 base
+| Model | Speed | Best for |
+|---|---|---|
+| `flux-2-max` | 5-10s | Highest quality. Grounding Search for real-world accuracy. Marketing hero images, print-quality. |
+| `flux-kontext-max` | 5-10s | Best reference-image consistency + highest quality. Premium product/character variations. |
+
+### Pricing details
+
+**Pricing depends on output resolution + number of reference images.** Resolution is rounded UP to next megapixel (1MP = 1024x1024). Each reference image = 1MP. Max 4MP per image.
+
+| Model | Prompt | 1st output MP | Extra output MP | Per ref image | 1MP no-ref example |
+|---|---|---|---|---|---|
+| `flux-2-klein-4b` | plain text | $0.014 | +$0.001 | $0.001 | **$0.014** |
+| `flux-2-klein-9b` | plain text | $0.015 | +$0.002 | $0.002 | **$0.015** |
+| `flux-2-pro` / `pro-preview` | JSON | $0.030 | +$0.015 | $0.015 | **$0.030** |
+| `flux-kontext-pro` | JSON | ~$0.04 flat | — | — | **~$0.04** |
+| `flux-2-flex` | JSON | $0.050/MP flat (output + input) | $0.050 | $0.050 | **$0.050** |
+| `flux-2-max` | JSON | $0.070 | +$0.030 | $0.030 | **$0.070** |
+| `flux-kontext-max` | JSON | ~$0.07 flat | — | — | **~$0.07** |
+
+**Cost examples:**
+- `klein-9b` 512x512 (1MP), no refs → **$0.015**
+- `pro` 1024x1024 (1MP), no refs → **$0.030**
+- `pro` 1024x1024 (1MP) + 4 refs → $0.030 + 4×$0.015 = **$0.090**
+- `flex` 1440x816 (2MP), no refs → 2×$0.05 = **$0.100**
+- `max` 1024x1024 (1MP) + 4 refs → $0.070 + 4×$0.030 = **$0.190**
+- `max` 2048x2048 (4MP) + 4 refs → $0.070 + 3×$0.030 + 4×$0.030 = **$0.280**
+
+### Quick reference: model → features
+
+| Model | Prompt | Steps/Guidance | Transparent BG | Max Refs |
+|---|---|---|---|---|
+| `flux-2-klein-4b` | plain text | — | ✅ | 4 |
+| `flux-2-klein-9b` | plain text | — | ✅ | 4 |
+| `flux-2-flex` | JSON | ✅ | — | 8 |
+| `flux-2-pro-preview` | JSON | — | ✅ | 8 |
+| `flux-2-pro` | JSON | — | ✅ | 8 |
+| `flux-kontext-pro` | JSON | — | — | 4 |
+| `flux-kontext-max` | JSON | — | — | 4 |
+| `flux-2-max` | JSON | — | — | 8 |
+
+### Output formats
+- **`png`** — lossless, supports transparency
+- **`jpeg`** — smaller files, no transparency
+- **`webp`** — smallest files, great for web (client-side conversion, requires `pip install Pillow`)
 
 ## Prompt format
 
@@ -114,7 +185,7 @@ In the JSON prompt, reference images by index and describe exactly what to prese
 }
 ```
 
-Max 8 references (`flux-2-flex`, `flux-2-pro`), max 10 (`flux-kontext-pro`).
+Max 8 references (`flux-2-flex`, `flux-2-pro`, `flux-2-max`), max 4 (`flux-kontext-pro/max`, `flux-2-klein-*`).
 
 ## flex-only parameters
 
@@ -132,7 +203,7 @@ Max 8 references (`flux-2-flex`, `flux-2-pro`), max 10 (`flux-kontext-pro`).
 --model flux-2-pro-preview --transparent-bg
 ```
 
-Returns RGBA PNG. Only supported by `flux-2-pro` and `flux-2-pro-preview`.
+Returns RGBA PNG. Supported by `flux-2-pro`, `flux-2-pro-preview`, `flux-2-klein-9b`, and `flux-2-klein-4b`.
 
 ## Reproducibility
 

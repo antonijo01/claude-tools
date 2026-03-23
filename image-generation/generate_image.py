@@ -27,6 +27,7 @@ from typing import Any
 # ── Model registry ────────────────────────────────────────────────────────────
 
 MODELS: dict[str, dict[str, Any]] = {
+    # ── FLUX.2 Premium (32B params) ──────────────────────────────────────────
     "flux-2-pro-preview": {
         "endpoint": "https://api.bfl.ai/v1/flux-2-pro-preview",
         "supports_steps": False,
@@ -34,6 +35,9 @@ MODELS: dict[str, dict[str, Any]] = {
         "supports_transparent_bg": True,
         "max_refs": 8,
         "upsampling_param": "disable_pup",
+        "tier": "standard",
+        "speed": "5-10s",
+        "pricing": "1st MP $0.03, +$0.015/MP, refs $0.015/MP",
     },
     "flux-2-pro": {
         "endpoint": "https://api.bfl.ai/v1/flux-2-pro",
@@ -42,6 +46,9 @@ MODELS: dict[str, dict[str, Any]] = {
         "supports_transparent_bg": True,
         "max_refs": 8,
         "upsampling_param": "disable_pup",
+        "tier": "standard",
+        "speed": "5-10s",
+        "pricing": "1st MP $0.03, +$0.015/MP, refs $0.015/MP",
     },
     "flux-2-flex": {
         "endpoint": "https://api.bfl.ai/v1/flux-2-flex",
@@ -50,14 +57,9 @@ MODELS: dict[str, dict[str, Any]] = {
         "supports_transparent_bg": False,
         "max_refs": 8,
         "upsampling_param": "prompt_upsampling",
-    },
-    "flux-kontext-pro": {
-        "endpoint": "https://api.bfl.ai/v1/flux-kontext-pro",
-        "supports_steps": False,
-        "supports_guidance": False,
-        "supports_transparent_bg": False,
-        "max_refs": 10,
-        "upsampling_param": None,
+        "tier": "standard",
+        "speed": "5-10s",
+        "pricing": "$0.05/MP flat (output + input refs)",
     },
     "flux-2-max": {
         "endpoint": "https://api.bfl.ai/v1/flux-2-max",
@@ -66,6 +68,57 @@ MODELS: dict[str, dict[str, Any]] = {
         "supports_transparent_bg": False,
         "max_refs": 8,
         "upsampling_param": None,
+        "tier": "premium",
+        "speed": "5-10s",
+        "pricing": "1st MP $0.07, +$0.03/MP, refs $0.03/MP",
+    },
+    # ── Kontext (editing / consistency) ──────────────────────────────────────
+    "flux-kontext-pro": {
+        "endpoint": "https://api.bfl.ai/v1/flux-kontext-pro",
+        "supports_steps": False,
+        "supports_guidance": False,
+        "supports_transparent_bg": False,
+        "max_refs": 4,
+        "upsampling_param": None,
+        "tier": "standard",
+        "speed": "5-8s",
+        "pricing": "~$0.04/image",
+    },
+    "flux-kontext-max": {
+        "endpoint": "https://api.bfl.ai/v1/flux-kontext-max",
+        "supports_steps": False,
+        "supports_guidance": False,
+        "supports_transparent_bg": False,
+        "max_refs": 4,
+        "upsampling_param": None,
+        "tier": "premium",
+        "speed": "5-10s",
+        "pricing": "~$0.07/image",
+    },
+    # ── FLUX.2 Klein (fast / cheap / PLAIN TEXT ONLY — no JSON prompts) ─────
+    "flux-2-klein-9b": {
+        "endpoint": "https://api.bfl.ai/v1/flux-2-klein-9b",
+        "supports_steps": False,
+        "supports_guidance": False,
+        "supports_transparent_bg": True,
+        "max_refs": 4,
+        "upsampling_param": None,
+        "tier": "fast",
+        "speed": "<1s",
+        "pricing": "1st MP $0.015, +$0.002/MP, refs $0.002/MP",
+        "plain_text_only": True,
+    },
+    "flux-2-klein-4b": {
+        "endpoint": "https://api.bfl.ai/v1/flux-2-klein-4b",
+        "supports_steps": False,
+        "supports_guidance": False,
+        "supports_transparent_bg": True,
+        "max_refs": 4,
+        "upsampling_param": None,
+        "tier": "fast",
+        "speed": "<1s",
+        "pricing": "1st MP $0.014, +$0.001/MP, refs $0.001/MP",
+        "plain_text_only": True,
     },
 }
 
@@ -189,10 +242,31 @@ def poll_result(submit_response: dict, api_key: str,
     raise TimeoutError(f"Timed out after {timeout}s")
 
 
-def download_image(image_url: str, output_path: str) -> None:
-    """Download immediately — BFL delivery URLs expire in 10 minutes."""
+def download_image(image_url: str, output_path: str, convert_to: str | None = None) -> None:
+    """Download immediately — BFL delivery URLs expire in 10 minutes.
+    If convert_to is set (e.g. 'webp'), downloads as temp file then converts."""
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    urllib.request.urlretrieve(image_url, output_path)
+
+    if convert_to == "webp":
+        # Download to temp file, then convert with Pillow
+        tmp_path = output_path + ".tmp.png"
+        urllib.request.urlretrieve(image_url, tmp_path)
+        try:
+            from PIL import Image
+            with Image.open(tmp_path) as img:
+                img.save(output_path, "WEBP", quality=90)
+            os.remove(tmp_path)
+            print(f"  ✅ Converted to WebP ({output_path})", file=sys.stderr)
+        except ImportError:
+            # Pillow not available — keep the PNG and warn
+            os.rename(tmp_path, output_path.rsplit(".", 1)[0] + ".png")
+            print(
+                "  ⚠️  WebP conversion requires Pillow (pip install Pillow). "
+                "Saved as PNG instead.",
+                file=sys.stderr,
+            )
+    else:
+        urllib.request.urlretrieve(image_url, output_path)
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -202,26 +276,39 @@ def main() -> None:
         description="Generate images via BFL.ai FLUX.2 from Claude Code",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-Model guide:
-  flux-2-flex         BEST FOR JSON PROMPTS (default). Exposes --steps/--guidance.
-                      Use for brand assets, typography, structured layouts.
-  flux-2-pro-preview  Latest pro. Natural language + JSON. Fast. Internal optimisation.
-  flux-2-pro          Pinned pro snapshot. Use when reproducibility matters.
-  flux-kontext-pro    Character/product consistency. Accepts up to 10 reference images.
-  flux-2-max          Maximum quality + Grounding Search.
+Model guide (sorted by speed/cost):
+  FAST TIER (sub-second, ~$0.01-0.02/MP) — PLAIN TEXT PROMPTS ONLY:
+    flux-2-klein-4b   Fastest, cheapest. Thumbnails, previews, placeholders.
+    flux-2-klein-9b   Fast + better quality. Small web images, batch generation.
+    ⚠ Klein does NOT support structured JSON prompts — use descriptive plain text.
+
+  STANDARD TIER (~5-10s, ~$0.04-0.05/MP):
+    flux-2-flex         BEST FOR JSON PROMPTS (default). Exposes --steps/--guidance.
+                        Use for brand assets, typography, structured layouts.
+    flux-2-pro-preview  Latest pro. Natural language + JSON. Internal optimisation.
+    flux-2-pro          Pinned pro snapshot. Use when reproducibility matters.
+    flux-kontext-pro    Character/product consistency via reference images.
+
+  PREMIUM TIER (~5-10s, ~$0.07/MP):
+    flux-2-max          Maximum quality + Grounding Search.
+    flux-kontext-max    Best character/product consistency + highest quality.
 
 Reference images (--reference / -r):
   Local files auto-encoded to base64. URLs passed through.
   Describe their role in the JSON prompt:
     "subject from image 1, outfit from image 2, background from image 3"
-  Max 8 refs (10 for flux-kontext-pro).
+  Max 8 refs (pro/flex/max), max 4 refs (klein/kontext).
 
 Dimensions:
   MUST be multiples of 16 — tool auto-adjusts.
   Set aspect_ratio inside the JSON prompt for auto resolution mapping.
+  Klein models: use smaller dims (512x512, 768x768) for speed.
 
 Upsampling:
   Disabled by default for exact JSON adherence (--allow-upsampling to enable).
+
+Output formats:
+  png, jpeg (native API), webp (client-side conversion, requires Pillow).
         """,
     )
 
@@ -248,7 +335,8 @@ Upsampling:
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--safety-tolerance", type=int, default=2,
         choices=range(0, 7), metavar="{0-6}")
-    parser.add_argument("--format", default=None, choices=["png", "jpeg"])
+    parser.add_argument("--format", default=None, choices=["png", "jpeg", "webp"],
+        help="Output format. webp requires Pillow (converted client-side)")
     parser.add_argument("--poll-interval", type=float, default=2.0)
     parser.add_argument("--timeout", type=int, default=300)
 
@@ -266,11 +354,29 @@ Upsampling:
         sys.exit(1)
 
     prompt_str, prompt_data = parse_prompt(args.prompt)
+
+    # Klein models: plain text only — warn if JSON detected
+    if cfg.get("plain_text_only") and prompt_data:
+        print(
+            f"  ⚠️  {args.model} does not support structured JSON prompts.\n"
+            f"     Sending raw JSON string — results may be suboptimal.\n"
+            f"     Use a descriptive plain-text prompt for best results with Klein models.",
+            file=sys.stderr,
+        )
+
     width, height = resolve_dimensions(prompt_data, args.width, args.height)
 
     out_ext = Path(args.output).suffix.lower()
+    convert_to_webp = False
     if args.format:
-        output_format = args.format
+        if args.format == "webp":
+            output_format = "png"  # API generates PNG, we convert client-side
+            convert_to_webp = True
+        else:
+            output_format = args.format
+    elif out_ext == ".webp":
+        output_format = "png"
+        convert_to_webp = True
     elif out_ext in (".jpg", ".jpeg"):
         output_format = "jpeg"
     else:
@@ -341,14 +447,15 @@ Upsampling:
 
     # Download immediately (10-min expiry)
     print(f"⬇️  Saving → {args.output}", file=sys.stderr)
-    download_image(image_url, args.output)
+    download_image(image_url, args.output, convert_to="webp" if convert_to_webp else None)
 
+    final_format = "webp" if convert_to_webp else output_format
     result: dict[str, Any] = {
         "success": True,
         "output": args.output,
         "model": args.model,
         "dimensions": f"{width}x{height}",
-        "format": output_format,
+        "format": final_format,
         "task_id": submit_response.get("id"),
         "source_url": image_url,
     }

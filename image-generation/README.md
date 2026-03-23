@@ -4,17 +4,29 @@ Generate images using [BFL.ai](https://bfl.ai/) FLUX.2 models directly from Clau
 
 ## Features
 
-- Structured JSON prompts for deterministic, brand-consistent results
-- Multiple models: `flux-2-flex`, `flux-2-pro-preview`, `flux-2-pro`, `flux-kontext-pro`, `flux-2-max`
+- **8 models** across 3 tiers — from sub-second thumbnails to premium marketing assets
+- Structured JSON prompts for deterministic, brand-consistent results (32B models)
+- Plain-text prompts for fast/cheap generation (Klein models)
 - Reference images for product/character consistency
-- Transparent backgrounds
+- Transparent backgrounds (Pro, Klein)
+- Output formats: PNG, JPEG, WebP
 - Auto aspect ratio to pixel resolution mapping
-- Zero dependencies beyond Python stdlib
+- Zero required dependencies beyond Python stdlib
 
 ## Prerequisites
 
 - Python 3.10+
 - A [BFL.ai API key](https://api.bfl.ml/)
+
+### Optional
+
+- **[Pillow](https://pillow.readthedocs.io/)** — required for WebP output format
+
+```bash
+pip install Pillow
+```
+
+WebP produces significantly smaller files than PNG, ideal for web delivery. Without Pillow, the tool falls back to PNG and prints a warning.
 
 ## Setup
 
@@ -28,21 +40,70 @@ Then follow the [main README](../README.md#installation) for global or project-l
 
 ## Quick usage
 
+**Production asset (JSON prompt, standard tier):**
 ```bash
 python3 tools/image-generation/generate_image.py \
   --prompt '{"scene": "studio product shot", "subjects": [{"description": "white ceramic mug"}], "aspect_ratio": "1:1"}' \
   --output ./images/mug.png
 ```
 
+**Quick thumbnail (plain text, fast tier):**
+```bash
+python3 tools/image-generation/generate_image.py \
+  --prompt 'A white ceramic mug on a clean studio background, soft lighting, commercial photography' \
+  --output ./images/thumb.webp \
+  --model flux-2-klein-9b \
+  --width 512 --height 512
+```
+
 ## Models
 
-| Model | Best for |
-|-------|----------|
-| `flux-2-flex` (default) | JSON prompts, typography, brand colors, exact control |
-| `flux-2-pro-preview` | Hero shots, fast natural language generation |
-| `flux-2-pro` | Reproducible output (pinned version) |
-| `flux-kontext-pro` | Product/character consistency with reference images |
-| `flux-2-max` | Maximum quality |
+### Fast tier — sub-second
+
+Plain text prompts only. Best for thumbnails, previews, placeholders, batch generation.
+
+| Model | Speed | Transparent BG | Max Refs | Base cost (1MP) |
+|-------|-------|----------------|----------|-----------------|
+| `flux-2-klein-4b` | <1s | Yes | 4 | $0.014 |
+| `flux-2-klein-9b` | <1s | Yes | 4 | $0.015 |
+
+### Standard tier — 5-10s
+
+JSON structured prompts. Best for production website assets, hero banners, brand materials.
+
+| Model | Speed | Transparent BG | Max Refs | Base cost (1MP) | Key feature |
+|-------|-------|----------------|----------|-----------------|-------------|
+| `flux-2-pro` / `pro-preview` | 5-10s | Yes | 8 | $0.030 | Cheapest JSON model, transparent bg |
+| `flux-kontext-pro` | 5-8s | — | 4 | ~$0.04 | Character/product consistency |
+| `flux-2-flex` **(default)** | 5-10s | — | 8 | $0.050 | `--steps`/`--guidance` control, best text rendering |
+
+### Premium tier — 5-10s
+
+JSON structured prompts. Best for marketing hero images, print-quality, maximum fidelity.
+
+| Model | Speed | Transparent BG | Max Refs | Base cost (1MP) | Key feature |
+|-------|-------|----------------|----------|-----------------|-------------|
+| `flux-2-max` | 5-10s | — | 8 | $0.070 | Highest quality + Grounding Search |
+| `flux-kontext-max` | 5-10s | — | 4 | ~$0.07 | Best reference-image consistency |
+
+### Pricing
+
+Cost depends on **output resolution + reference images**, not just a flat rate.
+
+- Resolution is rounded UP to next megapixel (1MP = 1024x1024)
+- Each reference image counts as 1MP
+- Most models charge a **higher rate for the 1st MP** and a lower rate for additional MPs
+- See [CLAUDE_IMAGE_GENERATION.md](CLAUDE_IMAGE_GENERATION.md) for detailed pricing formulas and cost examples
+
+## Output formats
+
+| Format | Support | Notes |
+|--------|---------|-------|
+| **PNG** | Native (API) | Lossless, supports transparency. Default. |
+| **JPEG** | Native (API) | Smaller files, no transparency. |
+| **WebP** | Client-side conversion | Smallest files, great for web. Requires `pip install Pillow`. |
+
+Use `--format webp` or name your output file `.webp` — the tool downloads PNG from the API and converts automatically.
 
 ## Files
 
